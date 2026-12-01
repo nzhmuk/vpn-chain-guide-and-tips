@@ -32,7 +32,7 @@ To give someone a new key (for example, if theirs leaked): `remove NAME`, then `
 
 ## Change a camouflage site
 
-Do this when `check-sni.sh` shows `FAIL` for the current site. Use the backup site from [Setup, Step 5](setup.md#step-5-choose-the-camouflage-sites), or choose a new one the same way.
+Do this when `python3 diagnose.py check` (or `python3 diagnose.py`) shows `FAIL` for the current site. Use the backup site from [Setup, Step 5](setup.md#step-5-choose-the-camouflage-sites), or choose a new one the same way.
 
 | Server | Steps | Phone keys |
 | --- | --- | --- |

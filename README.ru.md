@@ -44,7 +44,7 @@ flowchart LR
 | 2 | Ваш компьютер | Создайте SSH-ключ, скопируйте его на оба сервера, отключите вход по паролю |
 | 3 | Оба сервера | `bash setup-server.sh exit RU_IP` / `bash setup-server.sh ru` |
 | 4 | Оба сервера | Проверьте, что выходной сервер доступен из России |
-| 5 | Ваш компьютер, затем серверы | `scripts/scan-neighbors.sh`, затем `check-sni.sh`: выберите сайты для маскировки |
+| 5 | Ваш компьютер, затем серверы | `diagnose.py scan`, затем `diagnose.py check`: выберите сайты для маскировки |
 | 6 | Выходной сервер | `bash configure-exit.sh EXIT_SNI`: выводит ссылку-мост |
 | 7 | RU-сервер | `bash configure-ru.sh RU_SNI 'BRIDGE_LINK'` |
 | 8 | RU-сервер | `bash vpn-users.sh add NAME`: выводит ключ для каждого пользователя |
@@ -58,17 +58,15 @@ README.md            эта страница
 docs/                установка, справка по скриптам, неполадки, обслуживание
 scripts/
   setup-server.sh    оба сервера: обновление системы, файрвол, BBR, установка Xray
-  scan-neighbors.sh  ваш компьютер (Mac / Linux): ищет сайты для маскировки рядом с сервером
-  scan-neighbors.ps1 ваш компьютер (Windows): то же самое
-  check-sni.sh       оба сервера: проверяет сайты-кандидаты для маскировки
   configure-exit.sh  выходной сервер: записывает его конфиг, выводит ссылку-мост
   configure-ru.sh    RU-сервер: записывает его конфиг по ссылке-мосту
   vpn-users.sh       RU-сервер: добавляет и удаляет пользователей, выводит ключи, показывает трафик
+  diagnose.py        оба сервера: выясняет, почему не работает VPN, и проверяет сайты для
+                     маскировки (check); ваш компьютер: ищет сайты для маскировки (scan)
 ```
 
 ## Источники
 
 - [Xray-core](https://github.com/XTLS/Xray-core) и [документация Xray](https://xtls.github.io)
-- [RealiTLScanner](https://github.com/XTLS/RealiTLScanner)
 - [AmneziaVPN: подключение по текстовому ключу](https://docs.amnezia.org/documentation/instructions/connect-via-text-key)
 - [AmneziaVPN: раздельное туннелирование](https://docs.amnezia.org/documentation/instructions/vpn-split-tunneling)

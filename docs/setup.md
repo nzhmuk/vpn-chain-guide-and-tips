@@ -122,11 +122,11 @@ SSH reads the files in `sshd_config.d/` in alphabetical order and keeps the firs
 **3.1 Copy the scripts** from your computer (run in the repository folder):
 
 ```bash
-scp scripts/setup-server.sh scripts/check-sni.sh scripts/configure-exit.sh vpn-exit:
-scp scripts/setup-server.sh scripts/check-sni.sh scripts/configure-ru.sh scripts/vpn-users.sh vpn-ru:
+scp scripts/setup-server.sh scripts/diagnose.py scripts/configure-exit.sh vpn-exit:
+scp scripts/setup-server.sh scripts/diagnose.py scripts/configure-ru.sh scripts/vpn-users.sh vpn-ru:
 ```
 
-The scripts land in root's home folder on each server, so from here on they are run as `bash NAME.sh`.
+The scripts land in root's home folder on each server, so from here on they are run as `bash NAME.sh` (and `python3 diagnose.py`).
 
 **3.2 Run the setup on the exit server.** Replace `RU_IP` with the RU server's IP; only that IP will be allowed to connect:
 
@@ -184,31 +184,31 @@ REALITY makes each server look like a real website, its "camouflage site" (SNI).
 
 The best choice is a modest site hosted **in the same data center** as your server: to an observer, connections to your server then look like visits to a site that really lives there. Avoid famous sites like `www.microsoft.com`: many VPN users copy them, so they draw attention.
 
-The site must support TLS 1.3 and HTTP/2. `X25519MLKEM768` in the scan results means the site uses the same key exchange as modern Chrome, which matches a bit better.
+The site must support TLS 1.3 and HTTP/2 and have a valid certificate.
 </details>
 
-**5.1 Find candidates on your computer**, from the repository folder. Use your home network, not an office one: scanning can trigger security alerts. The scan takes a few minutes per server.
+**5.1 Find candidates on your computer**, from the repository folder. Use your home network, not an office one: scanning can trigger security alerts. The scan takes about a minute per server.
 
-Mac / Linux (needs Go: `brew install go` or `sudo apt install golang-go`):
+Mac / Linux (Python 3 is usually already installed; if not: `brew install python` or `sudo apt install python3`):
 
 ```bash
-bash scripts/scan-neighbors.sh RU_IP ru
-bash scripts/scan-neighbors.sh EXIT_IP exit
+python3 scripts/diagnose.py scan RU_IP ru
+python3 scripts/diagnose.py scan EXIT_IP exit
 ```
 
-Windows (needs Go: `winget install GoLang.Go`, then open a new PowerShell window):
+Windows (needs Python: `winget install Python.Python.3.12`, then open a new PowerShell window):
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\scan-neighbors.ps1 RU_IP ru
-powershell -ExecutionPolicy Bypass -File scripts\scan-neighbors.ps1 EXIT_IP exit
+py scripts\diagnose.py scan RU_IP ru
+py scripts\diagnose.py scan EXIT_IP exit
 ```
 
-**See:** a list of sites per server. Pick 3–4 from each, preferring `X25519MLKEM768`.
+**See:** a list of candidate sites per server, and a ready `check` command with the first four. Pick 3–4 from each list.
 
 **5.2 Test them on the servers.** On the RU server, the RU candidates; on the exit server, the exit candidates:
 
 ```bash
-bash check-sni.sh site1 site2 site3
+python3 diagnose.py check site1 site2 site3
 ```
 
 | Verdict | Meaning |
@@ -217,11 +217,11 @@ bash check-sni.sh site1 site2 site3
 | `OK` | Works, but hosted elsewhere (weaker disguise) |
 | `FAIL` | Don't use |
 
-**5.3 Choose** the `GOOD` site with the lowest `TCP_MS` for each server, plus a backup. Then run `check-sni.sh` with your exit choice **on the RU server** too: it must not show `FAIL` there, because the RU → exit connection starts in Russia.
+**5.3 Choose** the `GOOD` site with the lowest `TCP_MS` for each server, plus a backup. Then run `python3 diagnose.py check` with your exit choice **on the RU server** too: it must not show `FAIL` there, because the RU → exit connection starts in Russia.
 
 Xray may log a warning that a `.ru` site "will increase the likelihood of your server's IP being blocked by the GFW". The GFW is China's firewall; ignore it for Russia.
 
-Details: [scan-neighbors](scripts.md#scan-neighborssh--scan-neighborsps1), [check-sni.sh](scripts.md#check-snish).
+Details: [diagnose.py](scripts.md#diagnosepy).
 
 ## Step 6. Configure the exit server
 
@@ -299,5 +299,7 @@ Then do the checks in [Protection against MAX](max-protection.md#checks-after-se
 Don't use `2ip.ru` as a test: it seems to get the IP from a non-Russian server, so it can show `EXIT_IP` even when routing is right.
 
 Testing from outside Russia is noticeably slower than it will be for users in Russia, because the traffic crosses the border twice.
+
+The server side can be checked without a phone too: `python3 diagnose.py all` on the RU server (see [diagnose.py](scripts.md#diagnosepy)).
 
 **Done.** Next: [back up the configs](maintenance.md#backups) and keep [Maintenance](maintenance.md) at hand.

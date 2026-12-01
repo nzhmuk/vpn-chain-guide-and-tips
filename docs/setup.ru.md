@@ -122,11 +122,11 @@ SSH читает файлы в `sshd_config.d/` по алфавиту и ост�
 **3.1 Скопируйте скрипты** со своего компьютера (выполняйте в папке репозитория):
 
 ```bash
-scp scripts/setup-server.sh scripts/check-sni.sh scripts/configure-exit.sh vpn-exit:
-scp scripts/setup-server.sh scripts/check-sni.sh scripts/configure-ru.sh scripts/vpn-users.sh vpn-ru:
+scp scripts/setup-server.sh scripts/diagnose.py scripts/configure-exit.sh vpn-exit:
+scp scripts/setup-server.sh scripts/diagnose.py scripts/configure-ru.sh scripts/vpn-users.sh vpn-ru:
 ```
 
-Скрипты окажутся в домашней папке root на каждом сервере, поэтому дальше они запускаются как `bash NAME.sh`.
+Скрипты окажутся в домашней папке root на каждом сервере, поэтому дальше они запускаются как `bash NAME.sh` (и `python3 diagnose.py`).
 
 **3.2 Запустите настройку на выходном сервере.** Замените `RU_IP` на IP RU-сервера: подключаться разрешат только с него:
 
@@ -184,31 +184,31 @@ REALITY выдаёт каждый сервер за настоящий сайт 
 
 Лучший вариант — небольшой сайт, размещённый **в том же дата-центре**, что и ваш сервер: для наблюдателя подключения к вашему серверу выглядят как заходы на сайт, который там действительно находится. Избегайте известных сайтов вроде `www.microsoft.com`: их используют очень многие VPN, и это привлекает внимание.
 
-Сайт должен поддерживать TLS 1.3 и HTTP/2. `X25519MLKEM768` в результатах сканирования означает, что сайт использует тот же обмен ключами, что и современный Chrome, — так маскировка чуть точнее.
+Сайт должен поддерживать TLS 1.3 и HTTP/2, и у него должен быть действительный сертификат.
 </details>
 
-**5.1 Найдите кандидатов на своём компьютере**, в папке репозитория. Используйте домашнюю сеть, не офисную: сканирование может вызвать тревогу у службы безопасности. Сканирование занимает несколько минут на сервер.
+**5.1 Найдите кандидатов на своём компьютере**, в папке репозитория. Используйте домашнюю сеть, не офисную: сканирование может вызвать тревогу у службы безопасности. Сканирование занимает около минуты на сервер.
 
-Mac / Linux (нужен Go: `brew install go` или `sudo apt install golang-go`):
+Mac / Linux (Python 3 обычно уже установлен; если нет: `brew install python` или `sudo apt install python3`):
 
 ```bash
-bash scripts/scan-neighbors.sh RU_IP ru
-bash scripts/scan-neighbors.sh EXIT_IP exit
+python3 scripts/diagnose.py scan RU_IP ru
+python3 scripts/diagnose.py scan EXIT_IP exit
 ```
 
-Windows (нужен Go: `winget install GoLang.Go`, затем откройте новое окно PowerShell):
+Windows (нужен Python: `winget install Python.Python.3.12`, затем откройте новое окно PowerShell):
 
 ```powershell
-powershell -ExecutionPolicy Bypass -File scripts\scan-neighbors.ps1 RU_IP ru
-powershell -ExecutionPolicy Bypass -File scripts\scan-neighbors.ps1 EXIT_IP exit
+py scripts\diagnose.py scan RU_IP ru
+py scripts\diagnose.py scan EXIT_IP exit
 ```
 
-**Увидите:** список сайтов для каждого сервера. Выберите по 3–4 из каждого списка, в первую очередь с `X25519MLKEM768`.
+**Увидите:** список сайтов-кандидатов для каждого сервера и готовую команду `check` с первыми четырьмя. Выберите по 3–4 из каждого списка.
 
 **5.2 Проверьте их на серверах.** На RU-сервере — кандидатов для RU, на выходном — кандидатов для выходного:
 
 ```bash
-bash check-sni.sh site1 site2 site3
+python3 diagnose.py check site1 site2 site3
 ```
 
 | Вердикт | Что это значит |
@@ -217,11 +217,11 @@ bash check-sni.sh site1 site2 site3
 | `OK` | Работает, но размещён в другом месте (маскировка слабее) |
 | `FAIL` | Не использовать |
 
-**5.3 Выберите** для каждого сервера сайт с `GOOD` и наименьшим `TCP_MS`, плюс запасной. Затем запустите `check-sni.sh` с выбранным сайтом для выходного сервера **на RU-сервере**: там он не должен показывать `FAIL`, потому что соединение RU → выходной сервер начинается в России.
+**5.3 Выберите** для каждого сервера сайт с `GOOD` и наименьшим `TCP_MS`, плюс запасной. Затем запустите `python3 diagnose.py check` с выбранным сайтом для выходного сервера **на RU-сервере**: там он не должен показывать `FAIL`, потому что соединение RU → выходной сервер начинается в России.
 
 Xray может предупредить, что сайт в зоне `.ru` «will increase the likelihood of your server's IP being blocked by the GFW». GFW — это файрвол Китая, для России это предупреждение можно игнорировать.
 
-Подробнее: [scan-neighbors](scripts.ru.md#scan-neighborssh--scan-neighborsps1), [check-sni.sh](scripts.ru.md#check-snish).
+Подробнее: [diagnose.py](scripts.ru.md#diagnosepy).
 
 ## Шаг 6. Настройте выходной сервер
 
@@ -299,5 +299,7 @@ bash vpn-users.sh add bob
 Не используйте для проверки `2ip.ru`: похоже, он определяет IP через нероссийский сервер, поэтому может показать `EXIT_IP`, даже когда маршрутизация правильная.
 
 Проверка не из России заметно медленнее, чем будет у пользователей в России, потому что трафик дважды пересекает границу.
+
+Серверную часть можно проверить и без телефона: `python3 diagnose.py all` на RU-сервере (см. [diagnose.py](scripts.ru.md#diagnosepy)).
 
 **Готово.** Дальше: [сделайте резервные копии конфигов](maintenance.ru.md#резервные-копии) и держите под рукой [Обслуживание](maintenance.ru.md).

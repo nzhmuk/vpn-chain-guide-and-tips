@@ -11,7 +11,7 @@ README.md, README.ru.md   short landing page: what it is, links to docs, quick s
 docs/X.md, docs/X.ru.md   setup, scripts reference, troubleshooting, maintenance, MAX protection
 scripts/                  the user-facing scripts (copied to the servers or run locally)
 tools/check-docs.py       documentation checker, run it after any docs change
-.github/workflows/        GitHub Actions: runs the docs checker and `bash -n` on every push and pull request
+.github/workflows/        GitHub Actions: runs the docs checker and syntax checks on every push and pull request
 ```
 
 The same checks run on GitHub, so a change that skips them shows up as a failed run. If you add a new automatic check, add it to `.github/workflows/checks.yml` too.
@@ -39,13 +39,20 @@ Style: short sentences, one idea per sentence. Each step says **where** to run i
 
 ## Scripts
 
-- Bash with `set -euo pipefail`. Watch out for commands that legitimately fail under `set -e` (`read` at end of input, `grep` with no match): add `|| true` where failure is expected.
+- Languages: `setup-server.sh`, `configure-*.sh` and `vpn-users.sh` are Bash; `diagnose.py` is Python. The owner prefers Python for large or complex scripts: when a Bash script grows complex, propose converting it rather than adding more Bash (and more Python snippets embedded in Bash).
+- Bash scripts use `set -euo pipefail`. Watch out for commands that legitimately fail under `set -e` (`read` at end of input, `grep` with no match): add `|| true` where failure is expected.
+- `diagnose.py` holds all diagnostics, including finding (`scan`, runs on the user's computer, also on Windows) and testing (`check`) camouflage sites. Standard library only (Python 3.7+), no `pip install`. A failed check must not stop the others.
+- `diagnose.py` must not change the live config or restart Xray, except in `watch`. New checks go into the temporary test Xray it starts, never into the running one.
 - Every script must be safe to run again: reuse existing keys and users, never silently regenerate them.
 - Anything that changes the Xray config must: write `config.new.json` → test it with `xray run -test` → back up the old `config.json` → move the new one into place → restart Xray. If the test fails, the live config must stay untouched. Follow the existing scripts.
-- Server scripts are copied flat into root's home folder, so their usage messages say `bash NAME.sh`. Scripts that run on the user's computer (`scan-neighbors.*`) are run from the repository root, so they say `bash scripts/NAME.sh`.
+- Scripts are copied flat into root's home folder on the servers, so their usage messages say `bash NAME.sh` / `python3 diagnose.py`. The docs show `python3 scripts/diagnose.py scan` for the one command that runs on the user's computer from the repository root.
 - Error messages start with `ERROR:` and say what to do next.
 
-Testing without a server: the configure scripts and `vpn-users.sh` read these environment variables: `XRAY` (path to the xray binary), `CFG_DIR`, `NO_ROOT_CHECK=1`, `NO_RESTART=1`, `NO_QR=1`, `RU_IP`, `EXIT_IP`. Point `XRAY` at a small stub script that answers `x25519`, `x25519 -i KEY`, `uuid` and `run -test -config FILE` (validate the JSON), and `CFG_DIR` at a temporary folder. Test at least: a fresh `{}` config, running again with existing keys, and a failing config test (live config must be unchanged, no `config.new.json` left behind). Run `bash -n` on every changed script, and `shellcheck` if it is installed.
+## Testing: the owner runs the scripts, not you
+
+- **Don't run or test the VPN scripts locally**: no downloading Xray, no stub binaries, no local test servers. **Don't touch the live servers** (no SSH commands) unless the owner explicitly asks in that conversation.
+- Review the changes by reading them, and run only syntax checks: `bash -n scripts/*.sh`, `python3 -m py_compile scripts/*.py` (and `shellcheck` if installed). `tools/check-docs.py` is fine to run: it only reads the docs.
+- Finish every script change with **instructions for the owner**: which files to copy to which server, the exact commands, what each should print, and what to send back if it doesn't.
 
 ## Privacy and secrets
 

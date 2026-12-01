@@ -10,6 +10,7 @@ Find your symptom below. Within each section, the causes are listed from most to
 - [Phone can't connect](#phone-cant-connect)
 - [Russian sites work, foreign sites don't](#russian-sites-work-foreign-sites-dont)
 - [Foreign sites start loading, then hang](#foreign-sites-start-loading-then-hang)
+- [YouTube doesn't work, other sites do](#youtube-doesnt-work-other-sites-do)
 - [Wrong IP in the test](#wrong-ip-in-the-test)
 - [Everything is slow](#everything-is-slow)
 - [Worked for days, then stopped](#worked-for-days-then-stopped)
@@ -21,7 +22,15 @@ Find your symptom below. Within each section, the causes are listed from most to
 
 ## First checks
 
-On the server where the problem is:
+On the server where the problem is, run the automatic check. It changes nothing and takes a few seconds:
+
+```bash
+python3 diagnose.py
+```
+
+It checks Xray, the config, the firewall, the camouflage sites, the link to the exit server and recent errors, and marks each line `OK`, `WARN` or `FAIL`. Start with the `FAIL` lines: each one says what to do. On the RU server, `python3 diagnose.py all` also tests the whole chain and its speed. All commands: [diagnose.py](scripts.md#diagnosepy).
+
+The same by hand:
 
 ```bash
 systemctl status xray --no-pager      # should say "active (running)"
@@ -36,7 +45,7 @@ AmneziaVPN doesn't connect at all, or connects but nothing loads.
 1. **Xray isn't running on the RU server.** Run the [first checks](#first-checks) on the RU server. If Xray failed to start, the error is at the end of `journalctl`.
 2. **Port 443 is closed.** `ufw status` on the RU server must show `443/tcp ALLOW Anywhere`. If not: `ufw allow 443/tcp`.
 3. **The key is outdated or damaged.** Show it again with `bash vpn-users.sh link NAME`, delete the old connection in Amnezia and import the key again. Keys change when the RU camouflage site or the RU server changes.
-4. **The camouflage site is gone.** On the RU server: `bash check-sni.sh RU_SNI`. If `FAIL`, [change the camouflage site](maintenance.md#change-a-camouflage-site).
+4. **The camouflage site is gone.** On the RU server: `python3 diagnose.py check RU_SNI`. If `FAIL`, [change the camouflage site](maintenance.md#change-a-camouflage-site).
 5. **The RU server's IP is blocked.** Try a different network (home Wi-Fi instead of mobile data, or another operator). If it works elsewhere, the IP is blocked on that network: [replace the RU server](maintenance.md#replace-a-blocked-ru-server).
 
 ## Russian sites work, foreign sites don't
@@ -59,6 +68,15 @@ bash configure-ru.sh RU_SNI 'NEW_BRIDGE_LINK'    # RU server
 
 Phone keys stay the same. If it doesn't help, the exit provider may be throttled in Russia: try an exit server at a different provider.
 
+## YouTube doesn't work, other sites do
+
+YouTube is throttled in Russia, so any YouTube traffic that leaves the RU server directly instead of going through the exit server is slow or broken. Check on the RU server, in this order:
+
+1. **The chain itself.** `python3 diagnose.py chain`. The YouTube lines must answer and show `via exit`. If they `FAIL`, see [Russian sites work, foreign sites don't](#russian-sites-work-foreign-sites-dont).
+2. **The route of the video servers.** `python3 diagnose.py route youtube.com googlevideo.com ytimg.com`. Everything must be `via exit` in both columns. If `BY IP` shows `direct`, the video servers' addresses are Russian (Google caches inside Russian networks) and go out directly, where they are throttled. The `geoip:ru` rule in the RU config sends them there.
+3. **The speed.** `python3 diagnose.py speed`. Below 10 Mbit/s through the chain, videos stutter: see [Everything is slow](#everything-is-slow).
+4. **What the phones really do.** `python3 diagnose.py watch 30`, and ask someone to watch a video in the meantime. This restarts Xray twice. The summary says whether the phones send YouTube through the exit server, directly, or not through the VPN at all (then it's a phone setting: check that split tunneling by sites is off in Amnezia).
+
 ## Wrong IP in the test
 
 | Site | Shows | Cause and fix |
@@ -71,7 +89,7 @@ Phone keys stay the same. If it doesn't help, the exit provider may be throttled
 ## Everything is slow
 
 1. **You're testing from outside Russia.** The traffic then crosses the border twice. Users in Russia will see better speeds.
-2. **The exit provider is throttled.** Repeat the speed test from [Setup, Step 4](setup.md#step-4-check-the-exit-server-is-reachable-from-russia) (stop Xray on the exit server for the test). If the 20 MB file takes much more than a few seconds, try another exit provider.
+2. **The RU → exit link or the exit provider is slow.** Run `python3 diagnose.py speed` on the RU server and then on the exit server. Fast on the exit server but slow through the chain: the link between them is the problem (try `configure-exit.sh --xhttp`, or another exit provider). Slow on the exit server too: the exit provider is slow.
 3. **DNS lookups on the RU server.** To decide whether a site is Russian, the RU server looks up its IP. These lookups go to Cloudflare / Google DNS **through the exit server**, which adds a delay to every new site. You can turn the lookups off:
 
    ```bash
@@ -83,7 +101,7 @@ Phone keys stay the same. If it doesn't help, the exit provider may be throttled
 
 ## Worked for days, then stopped
 
-1. **The camouflage site is gone or changed.** `bash check-sni.sh SNI` on the server. If `FAIL`, switch to your backup site: [change a camouflage site](maintenance.md#change-a-camouflage-site).
+1. **The camouflage site is gone or changed.** `python3 diagnose.py check SNI` on the server. If `FAIL`, switch to your backup site: [change a camouflage site](maintenance.md#change-a-camouflage-site).
 2. **The RU server's IP got blocked.** See [Phone can't connect](#phone-cant-connect), point 5.
 3. **The provider shut down the server.** Check the provider's control panel and email.
 4. **An update broke Xray.** The [first checks](#first-checks) will show the error. If the config is the problem, [roll back to a previous config](#roll-back-to-a-previous-config).
@@ -102,10 +120,11 @@ Phone keys stay the same. If it doesn't help, the exit provider may be throttled
 
 | Symptom | Fix |
 | --- | --- |
-| Scan: "Go is not installed" | Install Go (`brew install go`, `sudo apt install golang-go`, `winget install GoLang.Go`). On Windows, open a new PowerShell window afterwards |
-| Scan: "No results" | Check your internet connection. Some home providers block scanning: try another network (for example, a phone hotspot) |
-| Scan: few or no candidates | The data center has few suitable sites. Look through `scan-NAME.csv` yourself for `TLS 1.3` + `h2` sites, or accept an `OK` site in `check-sni.sh` |
-| `check-sni.sh`: every site `FAIL` | Check the server can reach the internet: `curl -I https://www.debian.org`. If that works, the candidates really don't support TLS 1.3 + HTTP/2 |
+| `python3: command not found` / Windows opens the Microsoft Store | Install Python: `brew install python`, `sudo apt install python3`, `winget install Python.Python.3.12`. On Windows, open a new PowerShell window afterwards and use `py` |
+| `this Python has no TLS 1.3 support` | The Python that came with the system is too old (common on older Macs). Install a current one: `brew install python`, then run `python3` again |
+| Scan: "Answered with TLS: 0" | Check your internet connection. Some home providers block scanning: try another network (for example, a phone hotspot) |
+| Scan: no candidates | The data center has few suitable sites. Look through `scan-NAME.csv` yourself for `TLSv1.3` + `h2` rows, or accept an `OK` site in `diagnose.py check` |
+| `diagnose.py check`: every site `FAIL` | Check the server can reach the internet: `curl -I https://www.debian.org`. If that works, the candidates really don't fit; the reason is after `FAIL:` |
 | `setup-server.sh` stops on an `apt` error | Usually a temporary mirror problem. Wait a minute and run it again |
 
 ## Script error messages

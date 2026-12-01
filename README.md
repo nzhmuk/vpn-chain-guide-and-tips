@@ -44,7 +44,7 @@ The short version of [Setup](docs/setup.md). Follow the full guide the first tim
 | 2 | Your computer | Create an SSH key, copy it to both servers, turn off password login |
 | 3 | Both servers | `bash setup-server.sh exit RU_IP` / `bash setup-server.sh ru` |
 | 4 | Both servers | Check the exit server is reachable from Russia |
-| 5 | Your computer, then servers | `scripts/scan-neighbors.sh`, then `check-sni.sh`: pick the camouflage sites |
+| 5 | Your computer, then servers | `diagnose.py scan`, then `diagnose.py check`: pick the camouflage sites |
 | 6 | Exit server | `bash configure-exit.sh EXIT_SNI`: prints the bridge link |
 | 7 | RU server | `bash configure-ru.sh RU_SNI 'BRIDGE_LINK'` |
 | 8 | RU server | `bash vpn-users.sh add NAME`: prints a key per user |
@@ -58,17 +58,15 @@ README.md            this page
 docs/                setup guide, script reference, troubleshooting, maintenance
 scripts/
   setup-server.sh    both servers: system update, firewall, BBR, installs Xray
-  scan-neighbors.sh  your computer (Mac / Linux): finds camouflage sites next to a server
-  scan-neighbors.ps1 your computer (Windows): the same
-  check-sni.sh       both servers: tests candidate camouflage sites
   configure-exit.sh  exit server: writes its config, prints the bridge link
   configure-ru.sh    RU server: writes its config from the bridge link
   vpn-users.sh       RU server: adds and removes users, prints keys, shows traffic
+  diagnose.py        both servers: finds out why the VPN doesn't work, tests camouflage
+                     sites (check); your computer: finds camouflage sites (scan)
 ```
 
 ## Sources
 
 - [Xray-core](https://github.com/XTLS/Xray-core) and [Xray documentation](https://xtls.github.io)
-- [RealiTLScanner](https://github.com/XTLS/RealiTLScanner)
 - [AmneziaVPN: connecting via text key](https://docs.amnezia.org/documentation/instructions/connect-via-text-key)
 - [AmneziaVPN: split tunneling](https://docs.amnezia.org/documentation/instructions/vpn-split-tunneling)
