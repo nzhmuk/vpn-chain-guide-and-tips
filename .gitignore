@@ -1,0 +1,6 @@
+# Results of scripts/scan-neighbors.* (list the sites next to your servers)
+scan-*.csv
+
+# Server config backups contain private keys: never commit them
+*config.json
+*.env

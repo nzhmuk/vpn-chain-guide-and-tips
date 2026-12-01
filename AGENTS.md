@@ -1,0 +1,59 @@
+# Instructions for AI assistants
+
+This file is read by AI coding assistants working in this repository. Follow it for every change. When you learn a convention that isn't written here and isn't obvious from the code, add it to this file in the same change.
+
+## What this repository is
+
+A guide and Bash scripts for a two-server VPN for users in Russia: phones → RU server → exit server abroad, both links Xray VLESS + REALITY. Readers are not necessarily technical: they follow the guide step by step.
+
+```text
+README.md, README.ru.md   short landing page: what it is, links to docs, quick start
+docs/X.md, docs/X.ru.md   setup, scripts reference, troubleshooting, maintenance, MAX protection
+scripts/                  the user-facing scripts (copied to the servers or run locally)
+tools/check-docs.py       documentation checker, run it after any docs change
+.github/workflows/        GitHub Actions: runs the docs checker and `bash -n` on every push and pull request
+```
+
+The same checks run on GitHub, so a change that skips them shows up as a failed run. If you add a new automatic check, add it to `.github/workflows/checks.yml` too.
+
+## Documentation: two languages, always in sync
+
+- Every page exists in English (`X.md`) and Russian (`X.ru.md`). **Any change to one must be made to the other in the same change.** Never leave one language behind, not even "for later".
+- Keep pairs structurally identical: same headings in the same order, same tables with the same rows, same code blocks.
+- Don't translate: commands, file names, paths, placeholders (`RU_IP`, `EXIT_SNI`, `NAME`...), anything a script prints (`Done`, `GOOD (same network)`, error messages). Readers match these against their terminal.
+- Russian pages link to Russian pages (`setup.ru.md`) and to Russian section anchors (`#шаг-5-выберите-сайты-для-маскировки`). English pages link to English ones.
+- Every page starts with the language switcher (`**English** | [Русский](X.ru.md)` or `[English](X.md) | **Русский**`) and a link back to the README in the same language.
+- If you rename a heading, search all pages for links to its old anchor and fix them.
+- **After any docs change, run `python3 tools/check-docs.py` and fix everything it reports before finishing.** It checks links, anchors, translation pairs and that pairs have the same number of headings, code blocks and table rows.
+
+Where things belong:
+
+| Change | Update |
+| --- | --- |
+| A script's arguments, flags, behavior or files it writes | `docs/scripts*.md` |
+| A new or changed error message in a script | The error table in `docs/troubleshooting*.md` |
+| A new setup step or a changed command in a step | `docs/setup*.md`, and the quick start in both READMEs if it's affected |
+| A new script | Repository layout in both READMEs, `docs/scripts*.md`, `setup*.md` if it's part of setup |
+
+Style: short sentences, one idea per sentence. Each step says **where** to run it, the commands, and what the reader should **see**. Explanations of *why* go into `<details>` blocks so the main path stays short.
+
+## Scripts
+
+- Bash with `set -euo pipefail`. Watch out for commands that legitimately fail under `set -e` (`read` at end of input, `grep` with no match): add `|| true` where failure is expected.
+- Every script must be safe to run again: reuse existing keys and users, never silently regenerate them.
+- Anything that changes the Xray config must: write `config.new.json` → test it with `xray run -test` → back up the old `config.json` → move the new one into place → restart Xray. If the test fails, the live config must stay untouched. Follow the existing scripts.
+- Server scripts are copied flat into root's home folder, so their usage messages say `bash NAME.sh`. Scripts that run on the user's computer (`scan-neighbors.*`) are run from the repository root, so they say `bash scripts/NAME.sh`.
+- Error messages start with `ERROR:` and say what to do next.
+
+Testing without a server: the configure scripts and `vpn-users.sh` read these environment variables: `XRAY` (path to the xray binary), `CFG_DIR`, `NO_ROOT_CHECK=1`, `NO_RESTART=1`, `NO_QR=1`, `RU_IP`, `EXIT_IP`. Point `XRAY` at a small stub script that answers `x25519`, `x25519 -i KEY`, `uuid` and `run -test -config FILE` (validate the JSON), and `CFG_DIR` at a temporary folder. Test at least: a fresh `{}` config, running again with existing keys, and a failing config test (live config must be unchanged, no `config.new.json` left behind). Run `bash -n` on every changed script, and `shellcheck` if it is installed.
+
+## Privacy and secrets
+
+- Never put real IPs, keys, UUIDs, bridge links, user keys or personal data in the repository. Examples use documentation IPs (`203.0.113.x` for the RU server, `198.51.100.x` for the exit server), `example.com` / `example.ru` domains, and user names like `alice`, `bob`.
+- Don't add details that reveal the author's own setup (cities, providers, countries actually used).
+- `.gitignore` blocks scan results and config backups. Don't weaken it.
+
+## Commits
+
+- One short subject line in English (under ~70 characters), imperative mood: `Fix ...`, `Add ...`. A body only if the change really needs explaining, a few lines at most.
+- Don't commit or push unless the user asks.

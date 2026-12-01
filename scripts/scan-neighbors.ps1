@@ -4,8 +4,8 @@
 # Use your home network, not an office network.
 #
 # Usage (PowerShell):
-#   powershell -ExecutionPolicy Bypass -File scan-neighbors.ps1 203.0.113.10 ru
-#   powershell -ExecutionPolicy Bypass -File scan-neighbors.ps1 198.51.100.20 exit
+#   powershell -ExecutionPolicy Bypass -File scripts\scan-neighbors.ps1 203.0.113.10 ru
+#   powershell -ExecutionPolicy Bypass -File scripts\scan-neighbors.ps1 198.51.100.20 exit
 #
 # Scans the 256 addresses around the server (takes a few minutes), saves all results
 # to scan-NAME.csv and prints the usable candidates. Then check your favourites on the
@@ -17,7 +17,7 @@ param(
 )
 $ErrorActionPreference = "Stop"
 
-if ($Ip -notmatch '^\d+\.\d+\.\d+\.\d+$') { Write-Host "usage: scan-neighbors.ps1 SERVER_IP NAME"; exit 1 }
+if ($Ip -notmatch '^\d+\.\d+\.\d+\.\d+$') { Write-Host "usage: scripts\scan-neighbors.ps1 SERVER_IP NAME"; exit 1 }
 
 $scanner = Join-Path $env:USERPROFILE "go\bin\RealiTLScanner.exe"
 if (-not (Test-Path $scanner)) {

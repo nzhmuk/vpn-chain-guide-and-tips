@@ -1,0 +1,26 @@
+# Runs on every push and pull request. A red cross on GitHub means one of these failed:
+# open the run to see which check and what it printed.
+name: Checks
+
+on:
+  push:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: "Docs: links, anchors and English/Russian pairs"
+        run: python3 tools/check-docs.py
+
+      - name: "Scripts: Bash syntax"
+        run: |
+          for f in scripts/*.sh; do
+            echo "$f"
+            bash -n "$f"
+          done

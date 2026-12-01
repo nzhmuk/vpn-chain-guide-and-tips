@@ -4,10 +4,10 @@
 # Run on YOUR OWN computer (Mac or Linux), NOT on the servers: scanning from a VPS
 # can get it flagged. Use your home network, not an office network.
 #
-# Usage:  bash scan-neighbors.sh SERVER_IP NAME
+# Usage:  bash scripts/scan-neighbors.sh SERVER_IP NAME
 # Example:
-#   bash scan-neighbors.sh 203.0.113.10 ru
-#   bash scan-neighbors.sh 198.51.100.20 exit
+#   bash scripts/scan-neighbors.sh 203.0.113.10 ru
+#   bash scripts/scan-neighbors.sh 198.51.100.20 exit
 #
 # Scans the 256 addresses around SERVER_IP (takes a few minutes), saves all results
 # to scan-NAME.csv and prints the usable candidates. Then check your favourites on the
@@ -16,7 +16,7 @@
 set -euo pipefail
 
 IP="${1:-}"; NAME="${2:-scan}"
-[[ "$IP" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "usage: bash scan-neighbors.sh SERVER_IP NAME"; exit 1; }
+[[ "$IP" =~ ^[0-9]+\.[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "usage: bash scripts/scan-neighbors.sh SERVER_IP NAME"; exit 1; }
 
 SCANNER="$(command -v RealiTLScanner || true)"
 [[ -z "$SCANNER" && -x "$HOME/go/bin/RealiTLScanner" ]] && SCANNER="$HOME/go/bin/RealiTLScanner"
