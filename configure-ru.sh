@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# configure-ru.sh - writes the Xray config on the RU server (e.g. Moscow).
+# configure-ru.sh - writes the Xray config on the RU server.
 #
 # Usage:  bash configure-ru.sh RU_SNI 'BRIDGE_LINK'
 # Example: bash configure-ru.sh www.example.ru 'vless://...#bridge'
@@ -11,12 +11,14 @@
 #
 # Running it again is safe: existing users and keys are kept, so the keys
 # you already sent to people keep working (unless you change RU_SNI).
+# If the new config fails the test, the current config is left untouched.
 
 set -euo pipefail
 
 XRAY="${XRAY:-xray}"
 CFG_DIR="${CFG_DIR:-/usr/local/etc/xray}"
 CFG="$CFG_DIR/config.json"
+NEW="$CFG_DIR/config.new.json"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 
@@ -27,71 +29,84 @@ SNI="$1"; BRIDGE="$2"
 
 pubkey_of() { "$XRAY" x25519 -i "$1" | awk -F': ' '/PublicKey|^Password/{print $2; exit}'; }
 
-# Reuse keys and users from an existing config, if there is one
+# Same owner and mode as the Xray installer uses (root:xray, 640)
+set_perms() {
+  if getent group xray >/dev/null 2>&1; then chown 0:xray "$1"; chmod 640 "$1"; else chmod 644 "$1"; fi
+}
+
+# Reuse keys and users from an existing config, if there is one.
+# A fresh Xray install leaves "{}" here, so finding nothing is normal.
+# "-" stands for "no non-empty short ID" so the fields don't shift.
 RU_PRIVATE=""; RU_SHORTID=""; OLD_SNI=""
 if [[ -f "$CFG" ]]; then
-  read -r RU_PRIVATE RU_SHORTID OLD_SNI < <(python3 - "$CFG" <<'PY' 2>/dev/null || true
+  read -r RU_PRIVATE RU_SHORTID OLD_SNI < <(python3 - "$CFG" <<'PY' 2>/dev/null
 import json, sys
 c = json.load(open(sys.argv[1]))
 for ib in c.get("inbounds", []):
     if ib.get("tag") == "phones":
         r = ib["streamSettings"]["realitySettings"]
-        print(r["privateKey"], r["shortIds"][0], r["serverNames"][0])
+        sid = next((s for s in r.get("shortIds", []) if s), "-")
+        print(r["privateKey"], sid, r["serverNames"][0])
+        break
 PY
-  )
+  ) || true
 fi
+[[ "$RU_SHORTID" == "-" ]] && RU_SHORTID=""
 if [[ -z "$RU_PRIVATE" ]]; then
   KEYS="$("$XRAY" x25519)"
   RU_PRIVATE="$(awk -F': ' '/^PrivateKey/{print $2}' <<<"$KEYS")"
-  RU_SHORTID="$(openssl rand -hex 8)"
+  [[ -n "$RU_PRIVATE" ]] || die "could not generate keys (check: $XRAY x25519)"
 else
   echo "Reusing the keys and users from the existing config."
   if [[ -n "$OLD_SNI" && "$OLD_SNI" != "$SNI" ]]; then
     echo "NOTE: camouflage site changes from $OLD_SNI to $SNI - send everyone new keys (bash vpn-users.sh links)."
   fi
 fi
+[[ -n "$RU_SHORTID" ]] || RU_SHORTID="$(openssl rand -hex 8)"
 
-[[ -f "$CFG" ]] && cp "$CFG" "$CFG.bak.$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$CFG_DIR"
+trap 'rm -f "$NEW"' EXIT
 
-python3 - "$CFG" "$SNI" "$BRIDGE" "$RU_PRIVATE" "$RU_SHORTID" <<'PY'
+python3 - "$CFG" "$NEW" "$SNI" "$BRIDGE" "$RU_PRIVATE" "$RU_SHORTID" <<'PY'
 import json, os, sys
 from urllib.parse import urlparse, parse_qs, unquote
 
-cfg, sni, bridge, priv, sid = sys.argv[1:]
+cfg, out, sni, bridge, priv, sid = sys.argv[1:]
 
 u = urlparse(bridge)
-q = {k: v[0] for k, v in parse_qs(u.query).items()}
+q = {k: v[0] for k, v in parse_qs(u.query, keep_blank_values=True).items()}
 for k in ("security", "sni", "pbk", "sid"):
-    if k not in q:
+    if k not in q or (k != "sid" and not q[k]):
         sys.exit(f"ERROR: bridge link has no '{k}' - copy the whole line from configure-exit.sh")
 transport = q.get("type", "tcp")
 flow = q.get("flow", "")
 
-# keep existing users
-clients = []
+# keep existing users and every existing short ID (old phone keys may use any of them)
+clients, old_sids = [], []
 if os.path.exists(cfg):
     try:
         old = json.load(open(cfg))
         for ib in old.get("inbounds", []):
             if ib.get("tag") == "phones":
                 clients = ib["settings"]["clients"]
+                old_sids = ib["streamSettings"]["realitySettings"].get("shortIds", [])
     except Exception:
         pass
+short_ids = [sid] + [s for s in old_sids if s != sid]  # the one used in new keys goes first
 
 stream_out = {
     "network": transport,
     "security": "reality",
     "realitySettings": {
         "serverName": q["sni"],
-        "fingerprint": q.get("fp", "chrome"),
+        "fingerprint": q.get("fp") or "chrome",
         "publicKey": q["pbk"],
         "shortId": q["sid"],
         "spiderX": "/",
     },
 }
 if transport == "xhttp":
-    stream_out["xhttpSettings"] = {"path": unquote(q.get("path", "/")), "mode": q.get("mode", "auto")}
+    stream_out["xhttpSettings"] = {"path": unquote(q.get("path") or "/"), "mode": q.get("mode") or "auto"}
 
 direct_domains = [
     "domain:ru", "domain:su", "domain:xn--p1ai",
@@ -123,7 +138,7 @@ config = {
                 "dest": f"{sni}:443",
                 "serverNames": [sni],
                 "privateKey": priv,
-                "shortIds": [sid],
+                "shortIds": short_ids,
             },
         },
         "sniffing": {"enabled": True, "destOverride": ["http", "tls", "quic"], "routeOnly": True},
@@ -153,13 +168,17 @@ config = {
         ],
     },
 }
-with open(cfg, "w") as f:
+with open(out, "w") as f:
     json.dump(config, f, indent=2)
 print(f"Users kept: {', '.join(c.get('email', '?') for c in clients) or 'none yet'}")
 PY
-chmod 644 "$CFG"
+set_perms "$NEW"
 
-"$XRAY" run -test -config "$CFG" >/dev/null || die "config test failed (backup kept next to $CFG)"
+# Test the new config first; only replace the live one if it passes
+"$XRAY" run -test -config "$NEW" >/dev/null || die "new config failed the test - the current config was not changed"
+[[ -f "$CFG" ]] && cp -p "$CFG" "$CFG.bak.$(date +%Y%m%d-%H%M%S)"
+mv -f "$NEW" "$CFG"
+
 if [[ -z "${NO_RESTART:-}" ]]; then
   systemctl enable xray >/dev/null 2>&1 || true
   systemctl restart xray

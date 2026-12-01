@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# configure-exit.sh - writes the Xray config on the EXIT server (e.g. Amsterdam).
+# configure-exit.sh - writes the Xray config on the EXIT server (the one abroad).
 #
 # Usage:  bash configure-exit.sh EXIT_SNI [--xhttp] [--new-keys]
 # Example: bash configure-exit.sh www.example.com
@@ -12,12 +12,14 @@
 #   --new-keys  throw away the saved keys and generate new ones.
 #
 # Running it again keeps the same keys, so the RU server keeps working.
+# If the new config fails the test, the current config is left untouched.
 
 set -euo pipefail
 
 XRAY="${XRAY:-xray}"
 CFG_DIR="${CFG_DIR:-/usr/local/etc/xray}"
 CFG="$CFG_DIR/config.json"
+NEW="$CFG_DIR/config.new.json"
 STATE="$CFG_DIR/vpn-exit.env"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
@@ -45,7 +47,13 @@ public_ip() {
 
 pubkey_of() { "$XRAY" x25519 -i "$1" | awk -F': ' '/PublicKey|^Password/{print $2; exit}'; }
 
-# Keys from an existing hand-written config (so a manual setup keeps working)
+# Same owner and mode as the Xray installer uses (root:xray, 640)
+set_perms() {
+  if getent group xray >/dev/null 2>&1; then chown 0:xray "$1"; chmod 640 "$1"; else chmod 644 "$1"; fi
+}
+
+# Keys from an existing hand-written config (so a manual setup keeps working).
+# Prints "-" for the short ID if the config has only an empty one.
 existing_keys() {
   [[ -f "$CFG" ]] || return 1
   python3 - "$CFG" <<'PY' 2>/dev/null
@@ -54,7 +62,8 @@ c = json.load(open(sys.argv[1]))
 for ib in c.get("inbounds", []):
     if ib.get("tag") == "from-ru":
         r = ib["streamSettings"]["realitySettings"]
-        print(r["privateKey"], r["shortIds"][0], ib["settings"]["clients"][0]["id"])
+        sid = next((s for s in r.get("shortIds", []) if s), "-")
+        print(r["privateKey"], sid, ib["settings"]["clients"][0]["id"])
         sys.exit(0)
 sys.exit(1)
 PY
@@ -64,38 +73,47 @@ PY
 if [[ -f "$STATE" && $NEW_KEYS -eq 0 ]]; then
   # shellcheck disable=SC1090
   source "$STATE"
+  # state files written by older versions used NL_* names
+  EXIT_PRIVATE="${EXIT_PRIVATE:-${NL_PRIVATE:-}}"
+  EXIT_PUBLIC="${EXIT_PUBLIC:-${NL_PUBLIC:-}}"
+  EXIT_SHORTID="${EXIT_SHORTID:-${NL_SHORTID:-}}"
   XHTTP_PATH="${XHTTP_PATH:-/$(openssl rand -hex 6)}"
 elif [[ $NEW_KEYS -eq 0 ]] && EX="$(existing_keys)"; then
-  read -r NL_PRIVATE NL_SHORTID UUID_BRIDGE <<<"$EX"
-  NL_PUBLIC="$(pubkey_of "$NL_PRIVATE")"
+  read -r EXIT_PRIVATE EXIT_SHORTID UUID_BRIDGE <<<"$EX"
+  [[ "$EXIT_SHORTID" == "-" ]] && EXIT_SHORTID=""
+  EXIT_PUBLIC="$(pubkey_of "$EXIT_PRIVATE")"
   XHTTP_PATH="/$(openssl rand -hex 6)"
   echo "Reusing the keys from the existing config."
 else
   KEYS="$("$XRAY" x25519)"
-  NL_PRIVATE="$(awk -F': ' '/^PrivateKey/{print $2}' <<<"$KEYS")"
-  NL_PUBLIC="$(awk -F': ' '/PublicKey|^Password/{print $2; exit}' <<<"$KEYS")"
-  NL_SHORTID="$(openssl rand -hex 8)"
+  EXIT_PRIVATE="$(awk -F': ' '/^PrivateKey/{print $2}' <<<"$KEYS")"
+  EXIT_PUBLIC="$(awk -F': ' '/PublicKey|^Password/{print $2; exit}' <<<"$KEYS")"
+  EXIT_SHORTID=""
   UUID_BRIDGE="$("$XRAY" uuid)"
   XHTTP_PATH="/$(openssl rand -hex 6)"
 fi
-NL_IP="${EXIT_IP:-${NL_IP:-$(public_ip)}}"
-[[ -n "$NL_IP" ]] || die "could not detect this server's public IP; run with EXIT_IP=x.x.x.x bash configure-exit.sh ..."
+# Only the RU server connects here and it gets a fresh bridge link, so an
+# empty short ID can safely be replaced with a real one.
+[[ -n "$EXIT_SHORTID" ]] || EXIT_SHORTID="$(openssl rand -hex 8)"
+[[ -n "$EXIT_PRIVATE" && -n "$EXIT_PUBLIC" && -n "$UUID_BRIDGE" ]] || die "could not read or generate the keys (check: $XRAY x25519)"
+
+EXIT_IP="${EXIT_IP:-$(public_ip)}"
+[[ -n "$EXIT_IP" ]] || die "could not detect this server's public IP; run with EXIT_IP=x.x.x.x bash configure-exit.sh ..."
 
 mkdir -p "$CFG_DIR"
 umask 077
 cat > "$STATE" <<EOF
-NL_PRIVATE=$NL_PRIVATE
-NL_PUBLIC=$NL_PUBLIC
-NL_SHORTID=$NL_SHORTID
+EXIT_PRIVATE=$EXIT_PRIVATE
+EXIT_PUBLIC=$EXIT_PUBLIC
+EXIT_SHORTID=$EXIT_SHORTID
 UUID_BRIDGE=$UUID_BRIDGE
 XHTTP_PATH=$XHTTP_PATH
 EOF
 
-[[ -f "$CFG" ]] && cp "$CFG" "$CFG.bak.$(date +%Y%m%d-%H%M%S)"
-
-python3 - "$CFG" "$SNI" "$TRANSPORT" "$NL_PRIVATE" "$NL_SHORTID" "$UUID_BRIDGE" "$XHTTP_PATH" <<'PY'
+trap 'rm -f "$NEW"' EXIT
+python3 - "$NEW" "$SNI" "$TRANSPORT" "$EXIT_PRIVATE" "$EXIT_SHORTID" "$UUID_BRIDGE" "$XHTTP_PATH" <<'PY'
 import json, sys
-cfg, sni, transport, priv, sid, uuid, path = sys.argv[1:]
+out, sni, transport, priv, sid, uuid, path = sys.argv[1:]
 stream = {
     "network": transport,
     "security": "reality",
@@ -131,12 +149,16 @@ config = {
         {"type": "field", "protocol": ["bittorrent"], "outboundTag": "block"},
     ]},
 }
-with open(cfg, "w") as f:
+with open(out, "w") as f:
     json.dump(config, f, indent=2)
 PY
-chmod 644 "$CFG"
+set_perms "$NEW"
 
-"$XRAY" run -test -config "$CFG" >/dev/null || die "config test failed (backup kept next to $CFG)"
+# Test the new config first; only replace the live one if it passes
+"$XRAY" run -test -config "$NEW" >/dev/null || die "new config failed the test - the current config was not changed"
+[[ -f "$CFG" ]] && cp -p "$CFG" "$CFG.bak.$(date +%Y%m%d-%H%M%S)"
+mv -f "$NEW" "$CFG"
+
 if [[ -z "${NO_RESTART:-}" ]]; then
   systemctl enable xray >/dev/null 2>&1 || true
   systemctl restart xray
@@ -149,9 +171,9 @@ if [[ "$TRANSPORT" == "xhttp" ]]; then
 else
   PARAMS="type=tcp&flow=xtls-rprx-vision"
 fi
-BRIDGE="vless://$UUID_BRIDGE@$NL_IP:443?encryption=none&security=reality&sni=$SNI&fp=chrome&pbk=$NL_PUBLIC&sid=$NL_SHORTID&$PARAMS#bridge"
+BRIDGE="vless://$UUID_BRIDGE@$EXIT_IP:443?encryption=none&security=reality&sni=$SNI&fp=chrome&pbk=$EXIT_PUBLIC&sid=$EXIT_SHORTID&$PARAMS#bridge"
 
-echo "Exit server configured: $NL_IP, camouflage site $SNI, transport $TRANSPORT. Xray is running."
+echo "Exit server configured: $EXIT_IP, camouflage site $SNI, transport $TRANSPORT. Xray is running."
 echo
 echo "BRIDGE LINK (copy the whole line, you need it for configure-ru.sh on the RU server):"
 echo

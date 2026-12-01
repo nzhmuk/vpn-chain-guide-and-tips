@@ -1,5 +1,7 @@
 # Xray chain VPN: Russia → abroad
 
+**English** | [Русский](README.ru.md)
+
 A two-server VPN for people in Russia, built on [Xray](https://github.com/XTLS/Xray-core) (VLESS + REALITY), with scripts that automate the setup.
 
 Phones connect only to a server in Russia (**RU server**). It sends Russian sites straight out and everything else to a second server abroad (**exit server**). Each user gets one key to paste into AmneziaVPN.
@@ -43,7 +45,7 @@ Placeholders: `RU_IP`, `EXIT_IP` (server IPs), `RU_SNI`, `EXIT_SNI` (camouflage 
 
 | | RU server | Exit server |
 | --- | --- | --- |
-| Location | Moscow or St Petersburg | Any country outside Russia, e.g. the Netherlands |
+| Location | Moscow or St Petersburg | Any country outside Russia, ideally in the EU |
 | Provider examples | Timeweb Cloud, Selectel | Vultr, DigitalOcean, Hetzner |
 | OS | Debian 13 x64 | Debian 13 x64 |
 | Size | 1 vCPU, 1 GB RAM, 10 GB disk | 1 vCPU, 1 GB RAM, 10 GB disk |
@@ -109,14 +111,17 @@ ssh -v vpn-exit exit 2>&1 | grep -E 'Authenticated|Permission denied'
 
 **See:** `Authenticated to ... using "publickey"` for both. Don't continue until you do.
 
-**2.5 Turn off password login** on each server. Log in (`ssh vpn-ru`, then `ssh vpn-exit`) and run these two lines **one at a time**:
+**2.5 Turn off password login** on each server. Log in (`ssh vpn-ru`, then `ssh vpn-exit`) and run these lines **one at a time**:
 
 ```bash
-echo 'PasswordAuthentication no' > /etc/ssh/sshd_config.d/99-nopass.conf
+echo 'PasswordAuthentication no' > /etc/ssh/sshd_config.d/00-nopass.conf
+sshd -T | grep -i '^passwordauthentication'
 systemctl restart ssh
 ```
 
-The restart may end your session; just log in again. **See:** `ssh vpn-ru` still logs in without a password.
+The file name must start with `00-`. SSH uses the first value it finds and reads these files in alphabetical order, and many cloud images ship a `50-cloud-init.conf` that turns passwords **on**. A file named `99-...` would be ignored.
+
+**See:** the second line prints `passwordauthentication no`. If it prints `yes`, run `grep -ri passwordauthentication /etc/ssh/sshd_config /etc/ssh/sshd_config.d/` and remove or fix the line that sets `yes`. The restart may end your session; just log in again, and check that `ssh vpn-ru` still logs in without a password.
 
 Save `~/.ssh/vpn-shared` (the private key) in your password manager. Without it you can only get in through the provider's web console.
 
@@ -241,12 +246,12 @@ What the config does: Russian sites (`.ru`, `.su`, `.рф`, Russian IPs, plus VK
 **Where:** RU server. One user per person:
 
 ```bash
-bash vpn-users.sh add john
-bash vpn-users.sh add steven
-bash vpn-users.sh add client1
+bash vpn-users.sh add alice
+bash vpn-users.sh add bob
+bash vpn-users.sh add phone3
 ```
 
-**See:** for each user a key (`vless://...#name`) and a QR code. To show a key again later: `bash vpn-users.sh link john`.
+**See:** for each user a key (`vless://...#name`) and a QR code. To show a key again later: `bash vpn-users.sh link alice`.
 
 Test **your own key first** (Steps 9 and 10). Then send each key through Telegram, WhatsApp or Signal, **not MAX**.
 
@@ -303,7 +308,7 @@ Which sites people visit is not recorded. Turn on the access log only for troubl
 
 ## Troubleshooting
 
-First look on the server where the problem is: `systemctl status xray --no-pager` and `journalctl -u xray -e --no-pager`. The scripts keep a backup of every config they replace (`/usr/local/etc/xray/config.json.bak.*`).
+First look on the server where the problem is: `systemctl status xray --no-pager` and `journalctl -u xray -e --no-pager`. The scripts test every new config before using it: if the test fails, the current config stays as it was. They also keep a backup of every config they replace (`/usr/local/etc/xray/config.json.bak.*`).
 
 | Symptom | Fix |
 | --- | --- |

@@ -2,8 +2,8 @@
 # setup-server.sh - prepares a fresh Debian 13 / Ubuntu 24.04 server and installs Xray.
 #
 # Run as root on each server:
-#   RU server (Moscow):       bash setup-server.sh ru
-#   Exit server (Amsterdam):  bash setup-server.sh exit RU_IP
+#   RU server:    bash setup-server.sh ru
+#   Exit server:  bash setup-server.sh exit RU_IP
 #
 # What it does: system update, tools, automatic security updates, BBR,
 # firewall (SSH first, then 443, then block the rest), Xray install.

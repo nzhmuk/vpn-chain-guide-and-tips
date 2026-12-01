@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# vpn-users.sh - manage VPN users on the RU server (e.g. Moscow).
+# vpn-users.sh - manage VPN users on the RU server.
 #
 #   bash vpn-users.sh add NAME       add a user and print their key + QR code
 #   bash vpn-users.sh remove NAME    remove a user (their key stops working at once)
@@ -9,7 +9,7 @@
 #   bash vpn-users.sh stats          traffic per user since the last Xray restart
 #   bash vpn-users.sh online         active connections right now
 #
-# NAME: latin letters, digits, - or _ (for example: john, steven, client1).
+# NAME: latin letters, digits, - or _ (for example: alice, bob, phone3).
 # Works with a config made by configure-ru.sh or written by hand
 # (the inbound for phones must have the tag "phones").
 
@@ -18,6 +18,7 @@ set -euo pipefail
 XRAY="${XRAY:-xray}"
 CFG_DIR="${CFG_DIR:-/usr/local/etc/xray}"
 CFG="$CFG_DIR/config.json"
+NEW="$CFG_DIR/config.new.json"
 
 die() { echo "ERROR: $*" >&2; exit 1; }
 
@@ -25,7 +26,7 @@ CMD="${1:-}"; NAME="${2:-}"
 [[ -f "$CFG" ]] || die "$CFG not found - run configure-ru.sh first"
 
 need_name() {
-  [[ "$NAME" =~ ^[A-Za-z0-9_-]+$ ]] || die "give a name: latin letters, digits, - or _ (e.g. john)"
+  [[ "$NAME" =~ ^[A-Za-z0-9_-]+$ ]] || die "give a name: latin letters, digits, - or _ (e.g. alice)"
 }
 
 public_ip() {
@@ -37,9 +38,9 @@ public_ip() {
   echo "$ip"
 }
 
-# python helper: reads/edits the "phones" inbound
+# python helper: reads/edits the "phones" inbound (of $PY_CFG, default: the live config)
 py() {
-  python3 - "$CFG" "$@" <<'PY'
+  python3 - "${PY_CFG:-$CFG}" "$@" <<'PY'
 import json, sys, uuid
 cfg, cmd, *args = sys.argv[1:]
 c = json.load(open(cfg))
@@ -54,7 +55,9 @@ def save():
         json.dump(c, f, indent=2)
 
 if cmd == "info":
-    print(ib.get("port", 443), r["serverNames"][0], r["privateKey"], r["shortIds"][0])
+    # first non-empty short ID; "-" if there is none (keeps the fields from shifting)
+    sid = next((s for s in r.get("shortIds", []) if s), "-")
+    print(ib.get("port", 443), r["serverNames"][0], r["privateKey"], sid)
 elif cmd == "list":
     for cl in clients:
         print(cl.get("email", "?"))
@@ -78,8 +81,18 @@ elif cmd == "remove":
 PY
 }
 
-apply() {
-  "$XRAY" run -test -config "$CFG" >/dev/null || die "config test failed - check $CFG"
+# Edit a copy of the config, test it, and only then replace the live one.
+# If anything fails, the copy is deleted and the live config is not touched.
+edit_config() {
+  trap 'rm -f "$NEW"' EXIT
+  cp -p "$CFG" "$NEW"
+  PY_CFG="$NEW" py "$@"
+  "$XRAY" run -test -config "$NEW" >/dev/null || die "new config failed the test - the current config was not changed"
+  cp -p "$CFG" "$CFG.bak.$(date +%Y%m%d-%H%M%S)"
+  mv -f "$NEW" "$CFG"
+}
+
+restart_xray() {
   if [[ -z "${NO_RESTART:-}" ]]; then
     systemctl restart xray
     systemctl is-active --quiet xray || die "Xray did not start: journalctl -u xray -e --no-pager"
@@ -90,6 +103,7 @@ print_link() {
   local name="$1" id port sni priv sid pbk ip link
   id="$(py uuid "$name")"
   read -r port sni priv sid < <(py info)
+  [[ "$sid" == "-" ]] && sid=""
   pbk="$("$XRAY" x25519 -i "$priv" | awk -F': ' '/PublicKey|^Password/{print $2; exit}')"
   ip="${RU_IP:-$(public_ip)}"
   link="vless://$id@$ip:$port?encryption=none&flow=xtls-rprx-vision&security=reality&sni=$sni&fp=chrome&pbk=$pbk&sid=$sid&type=tcp&headerType=none#$name"
@@ -104,17 +118,15 @@ print_link() {
 case "$CMD" in
   add)
     need_name
-    cp "$CFG" "$CFG.bak.$(date +%Y%m%d-%H%M%S)"
-    py add "$NAME"
-    apply
+    edit_config add "$NAME"
+    restart_xray
     echo "Added user '$NAME'. Send this key via Telegram, WhatsApp or Signal (not MAX):"
     print_link "$NAME"
     ;;
   remove)
     need_name
-    cp "$CFG" "$CFG.bak.$(date +%Y%m%d-%H%M%S)"
-    py remove "$NAME"
-    apply
+    edit_config remove "$NAME"
+    restart_xray
     echo "Removed user '$NAME'. Their key no longer works."
     ;;
   list)
