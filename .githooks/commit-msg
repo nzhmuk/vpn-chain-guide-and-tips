@@ -1,0 +1,10 @@
+#!/bin/sh
+# Local check of the commit subject, the same rule as the "Names" workflow on GitHub.
+# Turn it on once per clone:  git config core.hooksPath .githooks
+subject=$(head -n 1 "$1")
+case "$subject" in
+  "feature: "?*|"tech: "?*|"bug: "?*|"Merge "*|"Revert "*) exit 0 ;;
+esac
+echo "Commit subject must start with 'feature: ', 'tech: ' or 'bug: '" >&2
+echo "  got: $subject" >&2
+exit 1
