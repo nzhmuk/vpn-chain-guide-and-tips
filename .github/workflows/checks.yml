@@ -20,7 +20,7 @@ jobs:
 
       - name: "Scripts: Bash syntax"
         run: |
-          for f in scripts/*.sh; do
+          for f in scripts/*.sh plan-b/*.sh; do
             echo "$f"
             bash -n "$f"
           done

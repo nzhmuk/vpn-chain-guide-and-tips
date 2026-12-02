@@ -25,6 +25,8 @@ def pages():
     out = [f for f in ("README.md", "README.ru.md") if os.path.exists(f)]
     if os.path.isdir("docs"):
         out += sorted(os.path.join("docs", f) for f in os.listdir("docs") if f.endswith(".md"))
+    if os.path.isdir("plan-b"):
+        out += sorted(os.path.join("plan-b", f) for f in os.listdir("plan-b") if f.endswith(".md"))
     return out
 
 

@@ -2,7 +2,7 @@
 
 **English** | [Русский](max-protection.ru.md) · [← Back to README](../README.md)
 
-MAX is a Russian messenger that may report VPN use. In this setup MAX is excluded from the VPN on the phone ([Setup, Step 9](setup.md#step-9-set-up-the-phones)), so it never sees either server. The same applies to any other app you don't trust.
+MAX is a Russian messenger that may report VPN use. In this setup MAX is excluded from the VPN on the phone ([Setup, Step 9](setup.md#step-9-users-and-phones)), so it never sees either server. The same applies to any other app you don't trust.
 
 ## What MAX can and can't see
 
@@ -28,6 +28,6 @@ On one phone:
 
 ## If something leaks
 
-The most MAX can learn is the RU server's IP. The exit server is never visible to the phone. [Replace the RU server](maintenance.md#replace-a-blocked-ru-server); the exit server and users stay.
+The most MAX can learn is the RU server's IP. The exit server is never visible to the phone. [Replace the RU server](maintenance.md#replace-a-blocked-ru-server); the exit server stays.
 
 The only fully safe option is a separate phone for MAX with no VPN app on it.

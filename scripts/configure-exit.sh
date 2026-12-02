@@ -127,7 +127,8 @@ stream = {
 if transport == "xhttp":
     stream["xhttpSettings"] = {"path": path, "mode": "auto"}
 config = {
-    "log": {"loglevel": "warning"},
+    # access "none": without it Xray writes every connection to the system journal
+    "log": {"loglevel": "warning", "access": "none"},
     "inbounds": [{
         "tag": "from-ru",
         "listen": "0.0.0.0",

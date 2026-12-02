@@ -30,7 +30,7 @@ step "Updating the system"
 apt-get update -q
 apt-get full-upgrade -y -q
 apt-get install -y -q curl unzip ufw chrony qrencode openssl python3 netcat-openbsd \
-  vnstat nload unattended-upgrades
+  jq vnstat nload unattended-upgrades
 
 step "Turning on automatic security updates"
 cat > /etc/apt/apt.conf.d/20auto-upgrades <<'EOF'

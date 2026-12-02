@@ -1,14 +1,15 @@
-# Xray chain VPN: Russia → abroad
+# VPN chain: Russia → abroad
 
 **English** | [Русский](README.ru.md)
 
-A two-server VPN for people in Russia, built on [Xray](https://github.com/XTLS/Xray-core) (VLESS + REALITY), with scripts that automate the setup.
+A two-server VPN for people in Russia, with scripts that automate the setup.
 
-Phones connect only to a server in Russia (**RU server**). It sends Russian sites straight out and everything else to a second server abroad (**exit server**). Each user gets one key to paste into AmneziaVPN.
+Phones connect to a server in Russia (**RU server**) with **AmneziaWG** in the AmneziaVPN app. The RU server sends Russian sites straight out and everything else through **Xray** (VLESS + REALITY) to a second server abroad (**exit server**).
 
-- Both links are VLESS + REALITY: to DPI they look like ordinary HTTPS visits to a normal website.
+- AmneziaWG is WireGuard with obfuscation: harder for DPI to recognize.
+- The RU → exit link looks like an ordinary HTTPS visit to a normal website.
 - Banks, Gosuslugi and other Russian sites see a Russian IP.
-- Apps that report VPN use (for example the MAX messenger) are excluded from the VPN on the phone, so they never see either server.
+- Apps that report VPN use (for example the MAX messenger) are excluded from the VPN on the phone.
 - If the RU server gets blocked, you replace only that server. The exit server stays hidden and unchanged.
 
 ```mermaid
@@ -17,7 +18,7 @@ flowchart LR
         A[AmneziaVPN]
         M[MAX app]
     end
-    A -- VLESS + REALITY --> RU[RU server]
+    A -- "AmneziaWG (UDP)" --> RU[RU server]
     RU -- direct --> RUS[Russian sites]
     RU -- "VLESS + REALITY (everything else)" --> EX[Exit server<br/>never exposed]
     EX --> F[Foreign sites]
@@ -28,45 +29,47 @@ flowchart LR
 
 | Page | Read it when |
 | --- | --- |
-| [Setup](docs/setup.md) | You are building the VPN for the first time (10 steps, about an hour) |
-| [Scripts](docs/scripts.md) | You want to know exactly what a script does, its options and the files it changes |
+| [Setup](docs/setup.md) | You are building the VPN from scratch (10 steps, about an hour) |
+| [Scripts](docs/scripts.md) | You want to know what a script does, its options and the files it changes |
 | [Troubleshooting](docs/troubleshooting.md) | Something doesn't work, or a script prints an error |
-| [Maintenance](docs/maintenance.md) | Adding users, updates, backups, replacing a blocked server, monitoring |
-| [Protection against MAX](docs/max-protection.md) | You want to know what MAX can and can't see, and how to check |
+| [Maintenance](docs/maintenance.md) | Users, updates, backups, replacing a blocked server, monitoring |
+| [Protection against MAX](docs/max-protection.md) | What MAX can and can't see, and how to check |
+| [Plan B](plan-b/README.md) | AmneziaWG is blocked: phones connect with VLESS + REALITY instead |
 
 ## Quick start
 
-The short version of [Setup](docs/setup.md). Follow the full guide the first time: each step there says what you should see.
+The short version of [Setup](docs/setup.md). Follow the full guide the first time: each step says what you should see.
 
 | # | Where | What |
 | --- | --- | --- |
-| 1 | Provider panels | Create two Debian 13 servers: one in Russia, one abroad |
-| 2 | Your computer | Create an SSH key, copy it to both servers, turn off password login |
+| 1 | Provider panels | Order two Debian 13 servers: one in Russia, one abroad |
+| 2 | Your computer | SSH key and aliases, password login off |
 | 3 | Both servers | `bash setup-server.sh exit RU_IP` / `bash setup-server.sh ru` |
 | 4 | Both servers | Check the exit server is reachable from Russia |
-| 5 | Your computer, then servers | `diagnose.py scan`, then `diagnose.py check`: pick the camouflage sites |
+| 5 | Your computer, then servers | `diagnose.py scan`, then `diagnose.py check`: pick the exit camouflage site |
 | 6 | Exit server | `bash configure-exit.sh EXIT_SNI`: prints the bridge link |
-| 7 | RU server | `bash configure-ru.sh RU_SNI 'BRIDGE_LINK'` |
-| 8 | RU server | `bash vpn-users.sh add NAME`: prints a key per user |
-| 9 | Phones | Import the key into AmneziaVPN, exclude MAX from the VPN |
-| 10 | Phone | Check `ifconfig.me` shows the exit IP and `yandex.ru/internet` shows the RU IP |
+| 7 | AmneziaVPN app | Install AmneziaWG on the RU server |
+| 8 | RU server | `python3 configure-ru-awg.py 'BRIDGE_LINK'` |
+| 9 | App, phones | One key per person; exclude MAX from the VPN |
+| 10 | Phone | `ifconfig.me` shows the exit IP, `yandex.ru/internet` shows the RU IP |
 
 ## Repository layout
 
 ```text
-README.md            this page
-docs/                setup guide, script reference, troubleshooting, maintenance
+README.md              this page
+docs/                  setup, scripts, troubleshooting, maintenance, MAX protection
 scripts/
-  setup-server.sh    both servers: system update, firewall, BBR, installs Xray
-  configure-exit.sh  exit server: writes its config, prints the bridge link
-  configure-ru.sh    RU server: writes its config from the bridge link
-  vpn-users.sh       RU server: adds and removes users, prints keys, shows traffic
-  diagnose.py        both servers: finds out why the VPN doesn't work, tests camouflage
-                     sites (check); your computer: finds camouflage sites (scan)
+  setup-server.sh      both servers: system update, firewall, BBR, installs Xray
+  configure-exit.sh    exit server: writes its config, prints the bridge link
+  configure-ru-awg.py  RU server: connects AmneziaWG to the exit server through Xray
+  awg-monitor.sh       RU server: lists AmneziaWG users, watches their traffic live
+  diagnose.py          both servers: finds out why the VPN doesn't work, tests camouflage
+                       sites (check); your computer: finds camouflage sites (scan)
+plan-b/                fallback: phones connect with VLESS + REALITY instead of AmneziaWG
 ```
 
 ## Sources
 
 - [Xray-core](https://github.com/XTLS/Xray-core) and [Xray documentation](https://xtls.github.io)
-- [AmneziaVPN: connecting via text key](https://docs.amnezia.org/documentation/instructions/connect-via-text-key)
+- [AmneziaVPN documentation](https://docs.amnezia.org)
 - [AmneziaVPN: split tunneling](https://docs.amnezia.org/documentation/instructions/vpn-split-tunneling)

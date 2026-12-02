@@ -4,13 +4,15 @@ This file is read by AI coding assistants working in this repository. Follow it 
 
 ## What this repository is
 
-A guide and Bash scripts for a two-server VPN for users in Russia: phones → RU server → exit server abroad, both links Xray VLESS + REALITY. Readers are not necessarily technical: they follow the guide step by step.
+A guide and scripts for a two-server VPN for users in Russia: phones → RU server (AmneziaWG, installed by the AmneziaVPN app) → Xray TPROXY → VLESS + REALITY → exit server abroad. Both servers are built from scratch by following the guide. Readers are not necessarily technical: they follow it step by step.
 
 ```text
 README.md, README.ru.md   short landing page: what it is, links to docs, quick start
 docs/X.md, docs/X.ru.md   setup, scripts reference, troubleshooting, maintenance, MAX protection
 scripts/                  the user-facing scripts (copied to the servers or run locally)
-tools/check-docs.py       documentation checker, run it after any docs change
+plan-b/                   fallback: phones connect with VLESS + REALITY instead of AmneziaWG
+                          (README.md / README.ru.md, configure-ru.sh, vpn-users.sh)
+tools/check-docs.py       documentation checker (covers docs/ and plan-b/), run it after any docs change
 .github/workflows/        GitHub Actions: runs the docs checker and syntax checks on every push and pull request
 ```
 
@@ -35,11 +37,16 @@ Where things belong:
 | A new setup step or a changed command in a step | `docs/setup*.md`, and the quick start in both READMEs if it's affected |
 | A new script | Repository layout in both READMEs, `docs/scripts*.md`, `setup*.md` if it's part of setup |
 
+- **Every step that uses a script also lists the manual steps** in a `<details>` block ("▸ Manual steps" / "▸ Вручную"), so the reader can do it by hand. When a script's behaviour changes, update its manual block too.
+- Plan B (`plan-b/`) is a complete from-scratch path, but steps shared with the main guide (servers, SSH, exit server, phones, tests) link to `docs/setup*.md` instead of being repeated. Keep Plan B working; new features go into the main approach. The tag `vless-entry-v1` is the frozen snapshot of the old main guide.
+- The RU server in the main approach has no camouflage site (no REALITY inbound). Only the exit server has one (`EXIT_SNI`); `RU_SNI` exists only in Plan B.
+
 Style: short sentences, one idea per sentence. Each step says **where** to run it, the commands, and what the reader should **see**. Explanations of *why* go into `<details>` blocks so the main path stays short.
 
 ## Scripts
 
-- Languages: `setup-server.sh`, `configure-*.sh` and `vpn-users.sh` are Bash; `diagnose.py` is Python. The owner prefers Python for large or complex scripts: when a Bash script grows complex, propose converting it rather than adding more Bash (and more Python snippets embedded in Bash).
+- Languages: `setup-server.sh`, `configure-exit.sh`, `awg-monitor.sh` and the Plan B scripts are Bash; `configure-ru-awg.py` and `diagnose.py` are Python.
+- Xray configs always set `"log": {"access": "none"}`: without it Xray writes every connection (which sites people visit) to the system journal. The owner prefers Python for large or complex scripts: when a Bash script grows complex, propose converting it rather than adding more Bash (and more Python snippets embedded in Bash).
 - Bash scripts use `set -euo pipefail`. Watch out for commands that legitimately fail under `set -e` (`read` at end of input, `grep` with no match): add `|| true` where failure is expected.
 - `diagnose.py` holds all diagnostics, including finding (`scan`, runs on the user's computer, also on Windows) and testing (`check`) camouflage sites. Standard library only (Python 3.7+), no `pip install`. A failed check must not stop the others.
 - `diagnose.py` must not change the live config or restart Xray, except in `watch`. New checks go into the temporary test Xray it starts, never into the running one.
@@ -51,7 +58,7 @@ Style: short sentences, one idea per sentence. Each step says **where** to run i
 ## Testing: the owner runs the scripts, not you
 
 - **Don't run or test the VPN scripts locally**: no downloading Xray, no stub binaries, no local test servers. **Don't touch the live servers** (no SSH commands) unless the owner explicitly asks in that conversation.
-- Review the changes by reading them, and run only syntax checks: `bash -n scripts/*.sh`, `python3 -m py_compile scripts/*.py` (and `shellcheck` if installed). `tools/check-docs.py` is fine to run: it only reads the docs.
+- Review script changes **by reading them only**. Don't run anything against the scripts, not even syntax checks (`bash -n`, `py_compile`, `shellcheck`): GitHub Actions runs those after the owner pushes. `tools/check-docs.py` is fine to run: it only reads the docs.
 - Finish every script change with **instructions for the owner**: which files to copy to which server, the exact commands, what each should print, and what to send back if it doesn't.
 
 ## Privacy and secrets

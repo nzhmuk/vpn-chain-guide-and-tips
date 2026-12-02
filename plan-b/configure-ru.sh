@@ -27,6 +27,16 @@ SNI="$1"; BRIDGE="$2"
 [[ "$BRIDGE" == vless://* ]] || die "the second argument must be the vless:// bridge link from configure-exit.sh"
 [[ -z "${NO_ROOT_CHECK:-}" && $EUID -ne 0 ]] && die "run as root"
 
+# Don't overwrite an AmneziaWG setup (configure-ru-awg.py) by accident
+if [[ -f "$CFG" ]] && python3 - "$CFG" <<'PY' 2>/dev/null
+import json, sys
+c = json.load(open(sys.argv[1]))
+sys.exit(0 if any(i.get("tag") == "phones" and i.get("protocol") == "dokodemo-door" for i in c.get("inbounds", [])) else 1)
+PY
+then
+  die "this server is set up for AmneziaWG (configure-ru-awg.py). This script would replace that config and cut off the AmneziaWG keys. Use a separate server for Plan B"
+fi
+
 pubkey_of() { "$XRAY" x25519 -i "$1" | awk -F': ' '/PublicKey|^Password/{print $2; exit}'; }
 
 # Same owner and mode as the Xray installer uses (root:xray, 640)
@@ -117,7 +127,8 @@ direct_domains = [
 ]
 
 config = {
-    "log": {"loglevel": "warning"},
+    # access "none": without it Xray writes every connection to the system journal
+    "log": {"loglevel": "warning", "access": "none"},
     "dns": {
         "servers": ["https://1.1.1.1/dns-query", "https://8.8.8.8/dns-query"],
         "queryStrategy": "UseIPv4",

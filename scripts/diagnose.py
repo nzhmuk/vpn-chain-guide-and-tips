@@ -375,6 +375,9 @@ class Config:
         self.raw = c
         ibs = {i.get("tag"): i for i in c.get("inbounds", [])}
         self.role = "ru" if "phones" in ibs else "exit" if "from-ru" in ibs else "unknown"
+        # how phones reach the RU server: AmneziaWG (TPROXY into Xray) or VLESS (Plan B)
+        proto = ibs.get("phones", {}).get("protocol", "")
+        self.entry = "awg" if proto == "dokodemo-door" else "vless" if proto == "vless" else ""
         ib = ibs.get("phones") or ibs.get("from-ru") or {}
         rs = ib.get("streamSettings", {}).get("realitySettings", {})
         self.sni = (rs.get("serverNames") or [""])[0]
@@ -389,7 +392,11 @@ class Config:
         self.exit_port = int(vnext.get("port", 443) or 443)
         self.exit_sni = ss.get("realitySettings", {}).get("serverName", "")
         self.exit_net = ss.get("network", "tcp")
-        self.access = c.get("log", {}).get("access", "")
+        # Xray's access log: missing or "" = every connection goes to the system journal,
+        # "none" = off, anything else = a file
+        log = c.get("log", {})
+        self.access_set = "access" in log
+        self.access = log.get("access", "")
 
 
 def require_root():
@@ -398,6 +405,54 @@ def require_root():
 
 
 # ================================================================ status
+
+def awg_status():
+    """AmneziaWG on the RU server: container, TPROXY into Xray, keys with recent handshakes.
+    Returns the AmneziaWG UDP port (or None)."""
+    R.hdr("AmneziaWG")
+    names = run(["docker", "ps", "--format", "{{.Names}}"])[1].split()
+    container = next((n for n in names if n.startswith("amnezia-awg")), None)
+    if not container:
+        R.bad("No AmneziaWG container (amnezia-awg*) is running: docker ps -a; "
+              "if it's gone, install AmneziaWG again in the AmneziaVPN app, then run configure-ru-awg.py")
+        return None
+    R.ok("Container %s is running" % container)
+    ports = sorted({l.rsplit(":", 1)[-1].strip() for l in run(["docker", "port", container])[1].splitlines()
+                    if "/udp" in l})
+    port = ports[0] if ports else None
+    R.info("UDP port: %s" % (port or "? (no published UDP port)"))
+
+    if run(["systemctl", "is-active", "--quiet", "awg-tproxy"])[0] == 0:
+        R.ok("awg-tproxy is running (AmneziaWG traffic goes into Xray)")
+    else:
+        R.bad("awg-tproxy is not running: phones go out directly from Russia. systemctl restart awg-tproxy")
+    try:
+        bridge = open("/proc/sys/net/bridge/bridge-nf-call-iptables").read().strip()
+    except OSError:
+        bridge = "0"
+    if bridge == "0":
+        R.ok("net.bridge.bridge-nf-call-iptables = 0")
+    else:
+        R.bad("net.bridge.bridge-nf-call-iptables = %s (Docker set it back): systemctl restart awg-tproxy" % bridge)
+    jumps = run(["iptables", "-t", "mangle", "-S", "PREROUTING"])[1].count("AWG_XRAY")
+    if jumps:
+        R.ok("TPROXY rules in place (%d container network(s))" % jumps)
+    else:
+        R.bad("No TPROXY rules: systemctl restart awg-tproxy")
+    if "mark 0x1" in run(["iptables", "-S", "ufw-before-input"])[1]:
+        R.ok("ufw lets TPROXY-marked packets through")
+    else:
+        R.bad("ufw drops TPROXY-marked packets: run configure-ru-awg.py again")
+    if "fwmark 0x1 lookup" not in run(["ip", "rule"])[1]:
+        R.bad("The routing rule for TPROXY is missing: systemctl restart awg-tproxy")
+
+    show = run(["docker", "exec", container, "awg", "show"])[1]
+    peers = show.count("peer:")
+    handshakes = re.findall(r"latest handshake: (.+)", show)
+    recent = [h for h in handshakes if not re.search(r"hour|day|week", h)]
+    R.info("Keys: %d, connected in the last hour: %d" % (peers, len(recent)))
+    return port
+
 
 def cmd_status(cfg):
     R.hdr("Xray")
@@ -420,37 +475,61 @@ def cmd_status(cfg):
         R.ok("The config passes the test")
     else:
         R.bad("The config fails the test, see: %s run -test -config %s" % (XRAY, CFG))
+    configure_cmd = {"awg": "configure-ru-awg.py", "vless": "configure-ru.sh"}.get(cfg.entry, "configure-exit.sh")
     if have("ss"):
-        if "xray" in run(["ss", "-tlnp", "sport = :443"])[1]:
+        if cfg.entry == "awg":
+            lines = [l for l in run(["ss", "-lntup"])[1].splitlines() if "127.0.0.1:12345" in l]
+            if any(l.startswith("tcp") for l in lines) and any(l.startswith("udp") for l in lines):
+                R.ok("Xray listens on 127.0.0.1:12345 (TCP and UDP) for the AmneziaWG traffic")
+            else:
+                R.bad("Xray doesn't listen on 127.0.0.1:12345 (TCP and UDP): run configure-ru-awg.py again")
+        elif "xray" in run(["ss", "-tlnp", "sport = :443"])[1]:
             R.ok("Xray listens on port 443")
         else:
             R.bad("Xray doesn't listen on port 443: ss -tlnp 'sport = :443'")
 
     R.hdr("Config")
     if cfg.role == "ru":
-        R.info('Role: RU server (inbound "phones")')
-        if cfg.users:
-            R.info("Users: " + ", ".join(cfg.users))
+        if cfg.entry == "awg":
+            R.info('Role: RU server, phones connect with AmneziaWG (inbound "phones" = TPROXY)')
+            R.info("Users: managed in the AmneziaVPN app (one AmneziaWG key per person)")
         else:
-            R.warn("No users yet: bash vpn-users.sh add NAME")
+            R.info('Role: RU server, phones connect with VLESS + REALITY (Plan B, inbound "phones")')
+            if cfg.users:
+                R.info("Users: " + ", ".join(cfg.users))
+            else:
+                R.warn("No users yet: bash vpn-users.sh add NAME")
         if cfg.exit_tag:
             R.info('Exit server: %s:%d (outbound "%s", transport %s, camouflage site %s)'
                    % (cfg.exit_addr, cfg.exit_port, cfg.exit_tag, cfg.exit_net, cfg.exit_sni))
         else:
-            R.bad("No VLESS outbound to the exit server in the config: run configure-ru.sh")
+            R.bad("No VLESS outbound to the exit server in the config: run %s" % configure_cmd)
     elif cfg.role == "exit":
         R.info('Role: exit server (inbound "from-ru")')
     else:
         R.warn('Unknown role: no inbound tagged "phones" (RU server) or "from-ru" (exit server)')
     R.info("Outbounds: " + ", ".join(cfg.outbounds))
-    if cfg.access:
+    if cfg.access == "none":
+        R.ok("The access log is off: which sites people visit is not recorded")
+    elif not cfg.access:
+        R.warn("Xray writes every connection (which sites people visit) to the system journal. "
+               "Run %s again: it turns this off" % configure_cmd)
+    else:
         R.warn("The access log is on (%s). It records which sites people visit: turn it off when done" % cfg.access)
+
+    awg_port = awg_status() if cfg.entry == "awg" else None
 
     if have("ufw"):
         R.hdr("Firewall")
         st = run(["ufw", "status"])[1]
         if "Status: active" not in st:
             R.warn("ufw is off: everything is open")
+        elif cfg.entry == "awg":
+            R.ok("ufw is on")
+            if awg_port and re.search(r"^%s/udp\s+ALLOW" % awg_port, st, re.M):
+                R.ok("The AmneziaWG port %s/udp is allowed" % awg_port)
+            elif awg_port:
+                R.warn("The AmneziaWG port %s/udp is not in ufw: run configure-ru-awg.py again" % awg_port)
         else:
             R.ok("ufw is on")
             rules = [l for l in st.splitlines()
@@ -726,16 +805,12 @@ def cmd_speed(cfg, tx):
 # ================================================================ watch
 
 def set_access_log(value):
-    """Turns the live access log on (value = path) or off (value = ""): write a copy, test it,
-    back up the live config, replace it, restart Xray. Puts the old one back if Xray fails."""
+    """Sets the live log.access (a file path to turn it on, "none" to turn it off): write a copy,
+    test it, back up the live config, replace it, restart Xray. Puts the old one back if Xray fails."""
     st = os.stat(CFG)
     with open(CFG) as f:
         c = json.load(f)
-    log = c.setdefault("log", {})
-    if value:
-        log["access"] = value
-    else:
-        log.pop("access", None)
+    c.setdefault("log", {})["access"] = value
     shutil.copy2(CFG, NEW)                      # same mode as the live config
     with open(NEW, "w") as f:
         json.dump(c, f, indent=2)
@@ -767,7 +842,7 @@ def cmd_watch(cfg, args, assume_yes):
         die("PATTERN is not a valid regular expression: " + pattern)
     if cfg.role != "ru":
         die("watch works only on the RU server")
-    if cfg.access:
+    if cfg.access not in ("", "none"):
         die("the access log is already on (%s): turn it off first" % cfg.access)
 
     print("This records which sites ALL users visit for %d min, prints a summary and deletes the record." % minutes)
@@ -802,10 +877,12 @@ def cmd_watch(cfg, args, assume_yes):
             print("\n  stopped early")
         print()
     finally:
-        if set_access_log(""):
-            print("Access log turned off again, Xray restarted.")
+        # always "none", even if the setting was missing before: missing means
+        # "write every connection to the system journal"
+        if set_access_log("none"):
+            print("Access log turned off again (log.access = none), Xray restarted.")
         else:
-            print('ERROR: could not turn the access log off. Remove "access" from "log" in %s and restart Xray.'
+            print('ERROR: could not turn the access log off. Set "access": "none" in "log" in %s and restart Xray.'
                   % CFG, file=sys.stderr)
     try:
         summarize_watch(open(WATCH_LOG, errors="replace").read().splitlines(), regex, pattern, minutes)
