@@ -13,7 +13,9 @@ scripts/                  the user-facing scripts (copied to the servers or run 
 plan-b/                   fallback: phones connect with VLESS + REALITY instead of AmneziaWG
                           (README.md / README.ru.md, configure-ru.sh, vpn-users.sh)
 tools/check-docs.py       documentation checker (covers docs/ and plan-b/), run it after any docs change
-.github/workflows/        GitHub Actions: runs the docs checker and syntax checks on every push and pull request
+.github/workflows/        GitHub Actions: checks.yml (docs checker, syntax checks), names.yml (branch,
+                          PR title and commit names in pull requests)
+.githooks/commit-msg      local check of the commit subject (git config core.hooksPath .githooks)
 ```
 
 The same checks run on GitHub, so a change that skips them shows up as a failed run. If you add a new automatic check, add it to `.github/workflows/checks.yml` too.
@@ -67,7 +69,10 @@ Style: short sentences, one idea per sentence. Each step says **where** to run i
 - Don't add details that reveal the author's own setup (cities, providers, countries actually used).
 - `.gitignore` blocks scan results and config backups. Don't weaken it.
 
-## Commits
+## Branches, commits and pull requests
 
-- One short subject line in English (under ~70 characters), imperative mood: `Fix ...`, `Add ...`. A body only if the change really needs explaining, a few lines at most.
-- Don't commit or push unless the user asks.
+- `master` is protected: never push to it. Every change goes through a branch and a pull request, merged with **squash**.
+- Branch names: `feature/short-name` (new functionality), `tech/short-name` (refactoring, docs, CI, tooling), `bug/short-name` (fixes). Lowercase, digits, `-`, `.`, `_`.
+- Commit subjects and PR titles: `feature: ...`, `tech: ...` or `bug: ...`, then one short line in English (under ~70 characters), imperative mood: `bug: detect the AmneziaWG port after reinstall`. A body only if the change really needs explaining. The PR title becomes the commit on `master`.
+- `.github/workflows/names.yml` enforces these names in pull requests; `.githooks/commit-msg` checks commit subjects locally.
+- Don't create branches, commit, push or open pull requests unless the user asks.
